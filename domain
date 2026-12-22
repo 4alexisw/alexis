@@ -1,0 +1,1394 @@
+--[[
+    alexis's ♡ domain
+    alexis's ♡ domain
+    Build: control-panel
+]]
+
+local PANEL_ID = "AlexisDomain"
+local PANEL_VERSION = "1.0.0"
+
+-- wipe any previous panel instance
+do
+    local function purge(root)
+        if not root then return end
+        for _, name in ipairs({ PANEL_ID, PANEL_ID, "" }) do
+            local node = root:FindFirstChild(name)
+            if node then pcall(function() node:Destroy() end) end
+        end
+    end
+    local lp = game:GetService("Players").LocalPlayer
+    if lp then
+        purge(lp:FindFirstChild("PlayerGui"))
+    end
+    purge(game:GetService("CoreGui"))
+    pcall(function()
+        if typeof(gethui) == "function" then purge(gethui()) end
+    end)
+end
+
+pcall(function()
+    game:GetService("StarterGui"):SetCore("SendNotification", {
+        Title = "alexis's ♡ domain",
+        Text = "alexis's ♡ domain loaded",
+        Duration = 3,
+    })
+end)
+
+-- services
+local Services = {
+    Players = game:GetService("Players"),
+    UserInput = game:GetService("UserInputService"),
+    Run = game:GetService("RunService"),
+    Tween = game:GetService("TweenService"),
+    ReplicatedStorage = game:GetService("ReplicatedStorage"),
+    Lighting = game:GetService("Lighting"),
+    Http = game:GetService("HttpService"),
+    StarterGui = game:GetService("StarterGui"),
+}
+
+local LocalPlayer = Services.Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+local Camera = workspace.CurrentCamera
+local Mouse = LocalPlayer:GetMouse()
+
+-- legacy aliases (feature code still uses these names)
+local Players = Services.Players
+local UIS = Services.UserInput
+local RunService = Services.Run
+local TweenService = Services.Tween
+local ReplicatedStorage = Services.ReplicatedStorage
+local Workspace = workspace
+local cam = Camera
+local mouse = Mouse
+local me = LocalPlayer
+
+-- palette (Cinderella)
+local ThemeBlue = Color3.fromRGB(132, 168, 206)
+local SoftBlue = Color3.fromRGB(145, 180, 218)
+local FrostBlue = Color3.fromRGB(215, 228, 242)
+local InactivePill = Color3.fromRGB(215, 228, 242)
+local PillBorder = Color3.fromRGB(175, 205, 235)
+local DividerBlue = Color3.fromRGB(215, 228, 242)
+local GlowBlue = Color3.fromRGB(145, 180, 218)
+local TextNavy = Color3.fromRGB(55, 75, 105)
+local TextPeri = Color3.fromRGB(115, 150, 195)
+local SnowWhite = Color3.fromRGB(255, 255, 255)
+local IceBottom = Color3.fromRGB(230, 240, 250)
+local CoolWhite = Color3.fromRGB(240, 246, 252)
+local PureWhite = Color3.fromRGB(255, 255, 255)
+local InputStroke = Color3.fromRGB(175, 205, 235)
+local ActiveTabBlue = Color3.fromRGB(132, 168, 206)
+local DressDeep = Color3.fromRGB(115, 152, 192)
+local DressHi = Color3.fromRGB(175, 205, 235)
+
+-- shared runtime flags live on _G for config save compatibility
+_G.__AlexisPanelVersion = PANEL_VERSION
+
+
+-- ===== Weapon Skin Engine =====
+shared.primoskins = shared.primoskins or {
+    skins = {
+        enabled = false,
+        weapons = {
+            ["[Double-Barrel SG]"] = "",
+            ["[Revolver]"] = "",
+            ["[TacticalShotgun]"] = "",
+            ["[Shotgun]"] = "",
+            ["[Flamethrower]"] = "",
+            ["[SilencerAR]"] = "",
+            ["[Silencer]"] = "",
+            ["[Knife]"] = "",
+        },
+    },
+}
+
+_G.AlexisSkinLists = {
+    Default = {
+        "[Clear]", "Golden Age", "Christmas Wrap", "Galaxy", "Wild West",
+        "Ninja", "Iced Out", "Reptile", "Heaven", "Electric",
+        "Blue Wrap", "Dragon", "Inferno", "Luck", "Valentine",
+        "Magma", "Shadow", "Rainbow", "Fish", "Red Skull",
+        "Patriot", "Red Hot", "Snow Wrap", "Matrix",
+    },
+    Flame = { "[Clear]", "Electric", "Luck", "Rainbow" },
+    Knife = {
+        "[Clear]", "Golden Age Tanto", "GPO-Knife", "GPO-Knife Prestige", "Heaven",
+        "Love Kukri", "Purple Dagger", "Blue Dagger", "Green Dagger", "Red Dagger",
+        "Portal", "Emerald Butterfly", "Boy", "Girl", "Dragon",
+        "Void", "Wild West", "Iced Out", "Reptile", "Emerald", "Ribbon",
+    },
+}
+_G.AlexisWeapons = {
+    "[Double-Barrel SG]", "[Revolver]", "[TacticalShotgun]", "[Shotgun]",
+    "[Flamethrower]", "[SilencerAR]", "[Silencer]", "[Knife]",
+}
+
+local _skinEngineLoaded = false
+local function bootSkinEngine()
+    if _skinEngineLoaded then return true end
+    local ok = pcall(function()
+        loadstring(game:HttpGet("https://pastefy.app/g5rEive6/raw"))()
+    end)
+    if ok then
+        _skinEngineLoaded = true
+        shared.primoskins.skins.enabled = true
+    end
+    return ok
+end
+_G.AlexisBootSkinEngine = bootSkinEngine
+
+local function setWeaponSkin(weapon, choice)
+    if not shared.primoskins or not shared.primoskins.skins then return end
+    local val = (choice == "[Clear]" or choice == nil or choice == "") and "" or choice
+    shared.primoskins.skins.weapons[weapon] = val
+    if shared.primoskins.skins.enabled then
+        -- re-run engine so new selection applies
+        _skinEngineLoaded = false
+        bootSkinEngine()
+    end
+end
+_G.AlexisSetWeaponSkin = setWeaponSkin
+
+local function setSkinEngineEnabled(on)
+    shared.primoskins.skins.enabled = on and true or false
+    if on then
+        bootSkinEngine()
+    end
+end
+_G.AlexisSetSkinEngineEnabled = setSkinEngineEnabled
+
+
+
+-- ===== Accessory Adder (persist after reset) =====
+do
+    local AC = { added = {}, savedIds = {} }
+    _G.AlexisAcc = AC
+    AC.groups = {
+        {"Valkyries", {
+            {"Blackvalk", 124730194}, {"Emerald Valkyrie", 2830437685}, {"Violet Valkyrie", 1402432199},
+            {"Valkyrie Helm", 1365767}, {"Sparkle Time Valkyrie", 1180433861}, {"Ice Valkyrie", 4390891467},
+        }},
+        {"Horns", {
+            {"Frozen Horns of the Frigid Planes", 74891470},
+            {"Poisoned Horns of the Toxic Wasteland", 1744060292},
+            {"Fiery Horns of the Netherworld", 215718515},
+            {"Stormbreak Horns of the Tempest Skies", 76479271580913},
+        }},
+        {"Dominus", {
+            {"Dominus Vespertilio", 96103379}, {"Dominus Rex", 250395631}, {"Dominus Empyreus", 21070012},
+            {"Dominus Aureus", 138932314}, {"Dominus Astra", 162067148}, {"Dominus Frigidus", 48545806},
+        }},
+        {"Fedoras", {
+            {"Sparkle Time", 1285307}, {"Teal Sparkle Time", 147180077}, {"Red Sparkle Time", 72082328},
+            {"Purple Sparkle Time", 63043890}, {"Black Sparkle Time", 259423244}, {"Pink Sparkle Time", 334663683},
+        }},
+    }
+    local function findAttachment(root, name)
+        for _, child in ipairs(root:GetChildren()) do
+            if child:IsA("Attachment") and child.Name == name then return child
+            elseif not child:IsA("Accoutrement") and not child:IsA("Tool") then
+                local f = findAttachment(child, name)
+                if f then return f end
+            end
+        end
+    end
+    function AC.lookup(list, name)
+        for _, group in ipairs(list) do
+            for _, item in ipairs(group[2]) do
+                if item[1] == name then return item[2] end
+            end
+        end
+    end
+    function AC.names(group)
+        local out = {}
+        for _, item in ipairs(group[2]) do out[#out+1] = item[1] end
+        return out
+    end
+    function AC.addAccessory(id, remember)
+        id = tonumber(id)
+        if not id then return false, "invalid id" end
+        local char = LocalPlayer.Character
+        if not char then return false, "no character" end
+        local ok, objs = pcall(function() return game:GetObjects("rbxassetid://" .. id) end)
+        local acc = ok and objs and objs[1]
+        if not acc then return false, "could not load asset" end
+        acc.Parent = char
+        table.insert(AC.added, acc)
+        if remember ~= false then
+            local exists = false
+            for _, sid in ipairs(AC.savedIds) do if sid == id then exists = true break end end
+            if not exists then table.insert(AC.savedIds, id) end
+        end
+        local handle = acc:FindFirstChild("Handle")
+        if not handle then return true, "added" end
+        task.wait(0.15)
+        if handle:FindFirstChildWhichIsA("Weld") or handle:FindFirstChildWhichIsA("WeldConstraint") then
+            return true, "added"
+        end
+        local att = handle:FindFirstChildOfClass("Attachment")
+        if att then
+            local target = findAttachment(char, att.Name)
+            if target and target.Parent then
+                local w = Instance.new("Weld")
+                w.Part0 = target.Parent
+                w.Part1 = att.Parent
+                w.C0 = target.CFrame
+                w.C1 = att.CFrame
+                w.Parent = target.Parent
+            end
+        else
+            local head = char:FindFirstChild("Head")
+            if head then
+                local w = Instance.new("Weld")
+                w.Name = "HeadWeld"
+                w.Part0 = head
+                w.Part1 = handle
+                w.C0 = CFrame.new(0, 0.5, 0)
+                pcall(function() w.C1 = acc.AttachmentPoint end)
+                w.Parent = head
+            end
+        end
+        return true, "added"
+    end
+    function AC.clear(forget)
+        for _, acc in ipairs(AC.added) do pcall(function() acc:Destroy() end) end
+        AC.added = {}
+        if forget then AC.savedIds = {} end
+    end
+    function AC.reapply()
+        AC.added = {}
+        for _, id in ipairs(AC.savedIds) do
+            pcall(function() AC.addAccessory(id, false) end)
+            task.wait(0.05)
+        end
+    end
+    LocalPlayer.CharacterAdded:Connect(function()
+        task.defer(function()
+            task.wait(0.6)
+            AC.reapply()
+        end)
+    end)
+end
+
+-- ===== Smooth Performance (no visual potato mode) =====
+_G.SmoothPerformance = false
+local _smoothOrig = {}
+local _smoothRunning = false
+
+local function smoothRestore()
+    for obj, props in pairs(_smoothOrig) do
+        if obj and obj.Parent then
+            for prop, val in pairs(props) do
+                pcall(function() obj[prop] = val end)
+            end
+        end
+    end
+    _smoothOrig = {}
+end
+
+local function smoothApply()
+    if _smoothRunning then return end
+    _smoothRunning = true
+    task.spawn(function()
+        local n = 0
+        local function yieldMaybe()
+            n = n + 1
+            if n % 500 == 0 then task.wait() end
+        end
+        local function store(obj, prop)
+            if not _smoothOrig[obj] then _smoothOrig[obj] = {} end
+            if _smoothOrig[obj][prop] == nil then
+                pcall(function() _smoothOrig[obj][prop] = obj[prop] end)
+            end
+        end
+
+        for _, obj in ipairs(workspace:GetDescendants()) do
+            if not _G.SmoothPerformance then break end
+            -- small part shadows only
+            if (obj:IsA("BasePart") or obj:IsA("MeshPart")) then
+                local mag = obj.Size.Magnitude
+                if mag < 15 then
+                    store(obj, "CastShadow")
+                    pcall(function() obj.CastShadow = false end)
+                end
+                if obj.CanCollide == false then
+                    local model = obj:FindFirstAncestorOfClass("Model")
+                    local isChar = model and model:FindFirstChildOfClass("Humanoid")
+                    if not isChar then
+                        store(obj, "CanTouch")
+                        pcall(function() obj.CanTouch = false end)
+                    end
+                end
+            end
+            if obj:IsA("ParticleEmitter") then
+                if obj.Rate > 25 then
+                    store(obj, "Rate")
+                    pcall(function() obj.Rate = 25 end)
+                end
+            end
+            yieldMaybe()
+        end
+        -- accessory handles on players
+        for _, plr in ipairs(Players:GetPlayers()) do
+            local char = plr.Character
+            if char then
+                for _, acc in ipairs(char:GetChildren()) do
+                    if acc:IsA("Accessory") then
+                        local h = acc:FindFirstChild("Handle")
+                        if h and h:IsA("BasePart") then
+                            store(h, "CastShadow")
+                            pcall(function() h.CastShadow = false end)
+                        end
+                    end
+                end
+            end
+        end
+        _smoothRunning = false
+    end)
+end
+
+local function setSmoothPerformance(on)
+    _G.SmoothPerformance = on and true or false
+    if on then
+        smoothApply()
+    else
+        smoothRestore()
+    end
+end
+_G.setSmoothPerformance = setSmoothPerformance
+
+
+
+-- ===== Graphics / Quality (exact neko-style) + Environments =====
+local LightingSvc = game:GetService("Lighting")
+local function alexisLightingEff(class, name)
+    local e = LightingSvc:FindFirstChild(name)
+    if not e then
+        e = Instance.new(class)
+        e.Name = name
+        e.Parent = LightingSvc
+    end
+    return e
+end
+
+local function setGraphicsLevel(v)
+    v = math.clamp(math.floor(tonumber(v) or 10), 1, 21)
+    _G.GraphicsLevel = v
+    pcall(function()
+        settings().Rendering.QualityLevel = Enum.QualityLevel[string.format("Level%02d", v)]
+    end)
+end
+
+local function setBloom(v)
+    v = tonumber(v) or 0
+    _G.BloomIntensity = v
+    local e = alexisLightingEff("BloomEffect", "AlexisBloom")
+    e.Size = 24
+    e.Threshold = 0.8
+    e.Intensity = v
+    e.Enabled = v > 0
+end
+
+local function setSunRays(v)
+    v = tonumber(v) or 0
+    _G.SunRaysIntensity = v
+    local e = alexisLightingEff("SunRaysEffect", "AlexisSunRays")
+    e.Spread = 0.8
+    e.Intensity = v
+    e.Enabled = v > 0
+end
+
+local function setGFXMode(on)
+    _G.GFXMode = on and true or false
+    if on then
+        local cc = alexisLightingEff("ColorCorrectionEffect", "AlexisGFX_CC")
+        cc.Saturation = 0.2
+        cc.Contrast = 0.12
+        cc.Brightness = 0.02
+        cc.Enabled = true
+        local dof = alexisLightingEff("DepthOfFieldEffect", "AlexisGFX_DOF")
+        dof.FarIntensity = 0.15
+        dof.NearIntensity = 0
+        dof.FocusDistance = 60
+        dof.InFocusRadius = 50
+        dof.Enabled = true
+        if (_G.BloomIntensity or 0) <= 0 then setBloom(0.6) end
+        if (_G.SunRaysIntensity or 0) <= 0 then setSunRays(0.12) end
+    else
+        for _, n in ipairs({"AlexisGFX_CC", "AlexisGFX_DOF"}) do
+            local e = LightingSvc:FindFirstChild(n)
+            if e then e.Enabled = false end
+        end
+    end
+end
+
+-- Environments (self-contained particle systems matching neko names)
+_G.EnvActive = _G.EnvActive or {}
+_G.EnvRate = _G.EnvRate or 40
+_G.EnvSpeed = _G.EnvSpeed or 1
+_G.EnvWind = _G.EnvWind or 5
+local envFolder = nil
+local envConns = {}
+
+local function envClear()
+    for _, c in pairs(envConns) do pcall(function() c:Disconnect() end) end
+    envConns = {}
+    if envFolder then pcall(function() envFolder:Destroy() end) envFolder = nil end
+    _G.EnvActive = {}
+end
+
+local function envEnsureFolder()
+    if envFolder and envFolder.Parent then return envFolder end
+    envFolder = Instance.new("Folder")
+    envFolder.Name = "AlexisEnvironments"
+    envFolder.Parent = workspace
+    return envFolder
+end
+
+local function envAnchor()
+    local p = Instance.new("Part")
+    p.Anchored = true
+    p.CanCollide = false
+    p.CanQuery = false
+    p.CanTouch = false
+    p.CastShadow = false
+    p.Transparency = 1
+    p.Size = Vector3.new(1, 1, 1)
+    p.Parent = envEnsureFolder()
+    return p
+end
+
+local function envEmitter(part, props)
+    local em = Instance.new("ParticleEmitter")
+    em.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+    for k, v in pairs(props) do
+        pcall(function() em[k] = v end)
+    end
+    em.Parent = part
+    return em
+end
+
+local ENV_BUILDERS = {
+    ["Snow"] = function()
+        local a = envAnchor()
+        envEmitter(a, {
+            Rate = (_G.EnvRate or 40) * 1.2,
+            Lifetime = NumberRange.new(3, 6),
+            Speed = NumberRange.new(2, 5),
+            SpreadAngle = Vector2.new(40, 40),
+            Size = NumberSequence.new(0.15, 0.35),
+            Transparency = NumberSequence.new(0.2, 1),
+            Color = ColorSequence.new(Color3.fromRGB(255, 255, 255)),
+            Acceleration = Vector3.new(0, -8, 0),
+            RotSpeed = NumberRange.new(-30, 30),
+        })
+        local conn = RunService.Heartbeat:Connect(function()
+            local cam = workspace.CurrentCamera
+            if cam and a.Parent then
+                a.CFrame = cam.CFrame * CFrame.new(0, 25, -20)
+            end
+        end)
+        table.insert(envConns, conn)
+    end,
+    ["Rain"] = function()
+        local a = envAnchor()
+        envEmitter(a, {
+            Rate = (_G.EnvRate or 40) * 2,
+            Lifetime = NumberRange.new(0.6, 1.2),
+            Speed = NumberRange.new(40, 60),
+            SpreadAngle = Vector2.new(8, 8),
+            Size = NumberSequence.new({NumberSequenceKeypoint.new(0, 0.05), NumberSequenceKeypoint.new(1, 0.02)}),
+            Transparency = NumberSequence.new(0.3, 0.8),
+            Color = ColorSequence.new(Color3.fromRGB(160, 217, 240)),
+            Acceleration = Vector3.new(0, -80, 0),
+            EmissionDirection = Enum.NormalId.Bottom,
+        })
+        local conn = RunService.Heartbeat:Connect(function()
+            local cam = workspace.CurrentCamera
+            if cam and a.Parent then
+                a.CFrame = cam.CFrame * CFrame.new(0, 30, -15)
+            end
+        end)
+        table.insert(envConns, conn)
+    end,
+    ["Fireflies"] = function()
+        local a = envAnchor()
+        envEmitter(a, {
+            Rate = (_G.EnvRate or 40) * 0.4,
+            Lifetime = NumberRange.new(4, 8),
+            Speed = NumberRange.new(0.5, 2),
+            SpreadAngle = Vector2.new(180, 180),
+            Size = NumberSequence.new(0.12, 0.05),
+            Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.3, 0.2), NumberSequenceKeypoint.new(1, 1)}),
+            Color = ColorSequence.new(Color3.fromRGB(255, 240, 120)),
+            LightEmission = 1,
+            Acceleration = Vector3.new(0, 0.3, 0),
+        })
+        local conn = RunService.Heartbeat:Connect(function()
+            local cam = workspace.CurrentCamera
+            if cam and a.Parent then
+                a.CFrame = cam.CFrame * CFrame.new(0, 2, -18)
+            end
+        end)
+        table.insert(envConns, conn)
+    end,
+    ["Petals"] = function()
+        local a = envAnchor()
+        envEmitter(a, {
+            Rate = (_G.EnvRate or 40) * 0.8,
+            Lifetime = NumberRange.new(3, 7),
+            Speed = NumberRange.new(1, 4),
+            SpreadAngle = Vector2.new(50, 50),
+            Size = NumberSequence.new(0.2, 0.4),
+            Transparency = NumberSequence.new(0.15, 1),
+            Color = ColorSequence.new(Color3.fromRGB(255, 180, 200)),
+            Acceleration = Vector3.new(0, -3, 0),
+            RotSpeed = NumberRange.new(-90, 90),
+            Rotation = NumberRange.new(0, 360),
+        })
+        local conn = RunService.Heartbeat:Connect(function()
+            local cam = workspace.CurrentCamera
+            if cam and a.Parent then
+                a.CFrame = cam.CFrame * CFrame.new(0, 18, -16)
+            end
+        end)
+        table.insert(envConns, conn)
+    end,
+    ["Stardust"] = function()
+        local a = envAnchor()
+        envEmitter(a, {
+            Rate = (_G.EnvRate or 40) * 0.6,
+            Lifetime = NumberRange.new(2, 5),
+            Speed = NumberRange.new(0.3, 1.5),
+            SpreadAngle = Vector2.new(180, 180),
+            Size = NumberSequence.new(0.08, 0.02),
+            Transparency = NumberSequence.new(0.1, 1),
+            Color = ColorSequence.new(Color3.fromRGB(168, 224, 244)),
+            LightEmission = 0.8,
+        })
+        local conn = RunService.Heartbeat:Connect(function()
+            local cam = workspace.CurrentCamera
+            if cam and a.Parent then
+                a.CFrame = cam.CFrame * CFrame.new(0, 5, -20)
+            end
+        end)
+        table.insert(envConns, conn)
+    end,
+    ["Embers"] = function()
+        local a = envAnchor()
+        envEmitter(a, {
+            Rate = (_G.EnvRate or 40) * 0.7,
+            Lifetime = NumberRange.new(2, 4),
+            Speed = NumberRange.new(2, 6),
+            SpreadAngle = Vector2.new(30, 30),
+            Size = NumberSequence.new(0.15, 0.05),
+            Transparency = NumberSequence.new(0.1, 1),
+            Color = ColorSequence.new(Color3.fromRGB(255, 120, 40), Color3.fromRGB(255, 40, 10)),
+            LightEmission = 0.9,
+            Acceleration = Vector3.new(0, 4, 0),
+        })
+        local conn = RunService.Heartbeat:Connect(function()
+            local cam = workspace.CurrentCamera
+            if cam and a.Parent then
+                a.CFrame = cam.CFrame * CFrame.new(0, -2, -14)
+            end
+        end)
+        table.insert(envConns, conn)
+    end,
+    ["Bubbles"] = function()
+        local a = envAnchor()
+        envEmitter(a, {
+            Rate = (_G.EnvRate or 40) * 0.5,
+            Lifetime = NumberRange.new(3, 6),
+            Speed = NumberRange.new(1, 3),
+            SpreadAngle = Vector2.new(40, 40),
+            Size = NumberSequence.new(0.25, 0.5),
+            Transparency = NumberSequence.new(0.4, 1),
+            Color = ColorSequence.new(Color3.fromRGB(168, 227, 244)),
+            Acceleration = Vector3.new(0, 5, 0),
+        })
+        local conn = RunService.Heartbeat:Connect(function()
+            local cam = workspace.CurrentCamera
+            if cam and a.Parent then
+                a.CFrame = cam.CFrame * CFrame.new(0, -5, -12)
+            end
+        end)
+        table.insert(envConns, conn)
+    end,
+    ["Snowflakes"] = function()
+        ENV_BUILDERS["Snow"]()
+    end,
+    ["Storm"] = function()
+        ENV_BUILDERS["Rain"]()
+        local a = envAnchor()
+        envEmitter(a, {
+            Rate = 8,
+            Lifetime = NumberRange.new(0.05, 0.1),
+            Speed = NumberRange.new(0, 0),
+            Size = NumberSequence.new(80),
+            Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.4), NumberSequenceKeypoint.new(1, 1)}),
+            Color = ColorSequence.new(Color3.fromRGB(255, 255, 255)),
+            LightEmission = 1,
+        })
+        local conn = RunService.Heartbeat:Connect(function()
+            local cam = workspace.CurrentCamera
+            if cam and a.Parent then
+                a.CFrame = cam.CFrame * CFrame.new(math.random(-20, 20), 10, -25)
+            end
+        end)
+        table.insert(envConns, conn)
+    end,
+    ["Blizzard"] = function()
+        local a = envAnchor()
+        envEmitter(a, {
+            Rate = (_G.EnvRate or 40) * 3,
+            Lifetime = NumberRange.new(1.5, 3),
+            Speed = NumberRange.new(15, 30),
+            SpreadAngle = Vector2.new(25, 25),
+            Size = NumberSequence.new(0.12, 0.3),
+            Transparency = NumberSequence.new(0.15, 1),
+            Color = ColorSequence.new(Color3.fromRGB(255, 255, 255)),
+            Acceleration = Vector3.new((_G.EnvWind or 5) * 2, -12, 0),
+        })
+        local conn = RunService.Heartbeat:Connect(function()
+            local cam = workspace.CurrentCamera
+            if cam and a.Parent then
+                a.CFrame = cam.CFrame * CFrame.new(0, 20, -10)
+            end
+        end)
+        table.insert(envConns, conn)
+    end,
+}
+
+local function setEnvironment(name, on)
+    _G.EnvActive = _G.EnvActive or {}
+    if on then
+        _G.EnvActive[name] = true
+    else
+        _G.EnvActive[name] = nil
+    end
+    -- rebuild all active
+    envClear()
+    _G.EnvActive = _G.EnvActive or {}
+    if on then _G.EnvActive[name] = true end
+    -- restore active set properly
+    if not on then
+        -- need to keep others: re-read from before clear is hard; store copy
+    end
+end
+
+-- Proper multi-env toggle
+local envState = {}
+local function envSet(name, on)
+    envState[name] = on and true or nil
+    envClear()
+    for n, v in pairs(envState) do
+        if v and ENV_BUILDERS[n] then
+            pcall(ENV_BUILDERS[n])
+            _G.EnvActive[n] = true
+        end
+    end
+end
+local function envClearAll()
+    envState = {}
+    envClear()
+end
+
+_G.setGraphicsLevel = setGraphicsLevel
+_G.setBloom = setBloom
+_G.setSunRays = setSunRays
+_G.setGFXMode = setGFXMode
+_G.envSet = envSet
+_G.envClearAll = envClearAll
+
+
+
+local function PlayUIClick()
+    pcall(function()
+        local s = Instance.new("Sound")
+        -- soft angelic bell (quiet)
+        s.SoundId = "rbxassetid://6042053626"
+        s.Volume = 0.22
+        s.PlaybackSpeed = 1.35
+        s.Parent = game:GetService("SoundService")
+        s:Play()
+        game:GetService("Debris"):AddItem(s, 2)
+    end)
+end
+
+local function AnimatePress(guiObject)
+    if not guiObject or not guiObject:IsA("GuiObject") then return end
+    pcall(function()
+        local original = guiObject.Size
+        local shrink = UDim2.new(original.X.Scale, original.X.Offset * 0.97, original.Y.Scale, original.Y.Offset * 0.97)
+        if original.X.Offset == 0 and original.Y.Offset == 0 then
+            shrink = UDim2.new(original.X.Scale * 0.97, 0, original.Y.Scale * 0.97, 0)
+        end
+        local t1 = TweenService:Create(guiObject, TweenInfo.new(0.06, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Size = shrink})
+        local t2 = TweenService:Create(guiObject, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Size = original})
+        t1:Play()
+        t1.Completed:Connect(function() t2:Play() end)
+    end)
+end
+local CAS = game:GetService("ContextActionService")
+local selectedTeleportUserId = nil
+local teleportHeld = false
+local teleportLoopConnection = nil
+local function isWhitelisted(player)
+    return player and _G.Whitelist and _G.Whitelist[player.UserId] == true
+end
+
+_G.WhitelistFriends = _G.WhitelistFriends or false
+local whitelistFriendsConn = nil
+
+local function whitelistAllFriendsInServer()
+    _G.Whitelist = _G.Whitelist or {}
+    local count = 0
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= LocalPlayer then
+            local ok, isFriend = pcall(function()
+                return LocalPlayer:IsFriendsWith(p.UserId)
+            end)
+            if ok and isFriend then
+                if not _G.Whitelist[p.UserId] then
+                    _G.Whitelist[p.UserId] = true
+                    count = count + 1
+                else
+                    _G.Whitelist[p.UserId] = true
+                end
+            end
+        end
+    end
+    return count
+end
+
+local function setWhitelistFriends(on)
+    _G.WhitelistFriends = on and true or false
+    if whitelistFriendsConn then
+        pcall(function() whitelistFriendsConn:Disconnect() end)
+        whitelistFriendsConn = nil
+    end
+    if on then
+        whitelistAllFriendsInServer()
+        whitelistFriendsConn = Players.PlayerAdded:Connect(function(p)
+            if not _G.WhitelistFriends then return end
+            task.defer(function()
+                task.wait(0.5)
+                local ok, isFriend = pcall(function()
+                    return LocalPlayer:IsFriendsWith(p.UserId)
+                end)
+                if ok and isFriend then
+                    _G.Whitelist = _G.Whitelist or {}
+                    _G.Whitelist[p.UserId] = true
+                end
+            end)
+        end)
+    end
+end
+_G.setWhitelistFriends = setWhitelistFriends
+_G.whitelistAllFriendsInServer = whitelistAllFriendsInServer
+
+
+
+local Developers = {
+    [2029266477] = {name = "alexis", role = "Developer"},
+}
+
+pcall(function()
+    game:GetService("StarterGui"):SetCore("SendNotification", { Title = "alexis's ♡ domain", Text = "successfully loaded!", Duration = 3 })
+end)
+
+local function checkForDevelopers()
+    for _, player in ipairs(Players:GetPlayers()) do
+        local dev = Developers[player.UserId]
+        if dev then
+            local roleIcon = dev.role == "Developer" and "👑" or "🛡️"
+            game:GetService("StarterGui"):SetCore("SendNotification", {
+                Title = roleIcon .. " " .. dev.role .. " Joined " .. roleIcon,
+                Text = dev.name .. " is already in the server!",
+                Duration = 10
+            })
+        end
+    end
+end
+
+checkForDevelopers()
+
+Players.PlayerAdded:Connect(function(player)
+    local dev = Developers[player.UserId]
+    if dev then
+        task.wait(0.5)
+        local roleIcon = dev.role == "Developer" and "👑" or "🛡️"
+        game:GetService("StarterGui"):SetCore("SendNotification", {
+            Title = roleIcon .. " " .. dev.role .. " Joined " .. roleIcon,
+            Text = dev.name .. " joined the server!",
+            Duration = 10
+        })
+    end
+end)
+
+local function scanForUsers()
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer then
+            local char = player.Character
+            if char and char:FindFirstChild("Head") then
+                local tag = char.Head:FindFirstChild("alexis_mark")
+                if tag and tag:IsA("BoolValue") then
+                    if Developers[LocalPlayer.UserId] then
+                        game:GetService("StarterGui"):SetCore("SendNotification", {
+                            Title = "User Detected",
+                            Text = player.Name .. " is using alexis's ♡ domain",
+                            Duration = 5
+                        })
+                    end
+                end
+            end
+        end
+    end
+end
+
+local function teleportToSelectedPlayer()
+    if not selectedTeleportUserId then return end
+    local target = Players:GetPlayerByUserId(selectedTeleportUserId)
+    local character = LocalPlayer.Character
+    local targetCharacter = target and target.Character
+    if character and targetCharacter then
+        local targetRoot = targetCharacter:FindFirstChild("HumanoidRootPart")
+        if targetRoot then
+            character:PivotTo(targetRoot.CFrame * CFrame.new(0, 0, 3))
+        end
+    end
+end
+
+local function stopTeleportLoop()
+    teleportHeld = false
+    if teleportLoopConnection then
+        teleportLoopConnection:Disconnect()
+        teleportLoopConnection = nil
+    end
+end
+
+UIS.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed or input.KeyCode ~= _G.TeleportKey then return end
+    if _G.TeleportMode == "Hold" then
+        teleportHeld = true
+        if not teleportLoopConnection then
+            teleportLoopConnection = RunService.Heartbeat:Connect(function()
+                if teleportHeld then teleportToSelectedPlayer() end
+            end)
+        end
+    else
+        teleportToSelectedPlayer()
+    end
+end)
+
+UIS.InputEnded:Connect(function(input)
+    if input.KeyCode == _G.TeleportKey and _G.TeleportMode == "Hold" then
+        stopTeleportLoop()
+    end
+end)
+
+
+
+
+
+_G.FOV_RADIUS = 0
+_G.ShowFOV = false
+_G.RevolverBypass = false
+_G.WallCheck = false
+_G.SilentAimEnabled = false
+_G.SA_Prediction = 0
+_G.SA_MaxDistance = 0
+_G.SA_HitChance = 100
+_G.SA_ClosestPart = false
+_G.SilentAim_Enabled = false
+_G.KnockCheck = false
+_G.DeathPositions = {}
+_G.ESP_Boxes = false
+_G.ESP_Names = false
+_G.ESP_DisplayNames = false
+_G.ESP_Health = false
+_G.ESP_Distance = false
+_G.ESP_Tracer = false
+_G.ESP_Skeleton = false
+_G.ESP_Color = Color3.fromRGB(132, 168, 206)
+_G.SpeedMaster = false
+_G.SpeedActive = false
+_G.SpeedValue = 16
+_G.SpeedKey = Enum.KeyCode.X
+local _speedHum = nil
+local _speedWasActive = false
+_G.JumpPowerEnabled = false
+_G.JumpPower = 50
+_G.AutoLoadConfig = false
+_G.ConfigSaveWhitelist = true
+_G.ConfigNotifyTime = 3
+_G.LastConfigName = ""
+_G.FPSUnlocker = true
+_G.FPSTarget = 240
+_G.GraphicsLevel = 10
+_G.GFXMode = false
+_G.BloomIntensity = 0
+_G.SunRaysIntensity = 0
+
+-- global FPS unlocker (FastFlags)
+function applyFPSCap(cap)
+    cap = math.clamp(tonumber(cap) or 240, 30, 1000)
+    _G.FPSTarget = cap
+    pcall(function() if setfpscap then setfpscap(cap) end end)
+    pcall(function() if typeof(setfps) == "function" then setfps(cap) end end)
+    local function flag(name, value)
+        pcall(function() if setfflag then setfflag(name, tostring(value)) end end)
+        pcall(function() if setflag then setflag(name, tostring(value)) end end)
+    end
+    flag("DFIntTaskSchedulerTargetFps", cap)
+    flag("FFlagTaskSchedulerLimitTargetFpsTo2402", "False")
+    flag("FFlagTaskSchedulerLimitTargetFpsTo240", "False")
+    flag("TaskSchedulerTargetFps", cap)
+    pcall(function() settings().Rendering.FrameRateManager = 2 end)
+end
+_G.applyFPSCap = applyFPSCap
+_G.UIToggleKey = Enum.KeyCode.PageDown
+_G.UIVisible = true
+_G.ESP_Enabled = false
+_G.Whitelist = _G.Whitelist or {}
+_G.BulletSpreadAmount = 100
+_G.TeleportKey = _G.TeleportKey or Enum.KeyCode.T
+_G.TeleportMode = _G.TeleportMode or "Hold"
+
+_G.ForceHitEnabled = false
+_G.ForceHitMode = "Fov"
+_G.ForceHitFOV = 0
+_G.ForceHitTracerEnabled = true
+_G.ForceHitFullAutoEnabled = false
+_G.ForceHitFireRate = 0
+
+_G.HCSilentAimEnabled = false
+_G.HCRevolverBypass = false
+_G.HCWallCheck = false
+_G.HCKnockCheck = false
+_G.HCPrediction = false
+_G.HCPredictionAmount = 0
+_G.HCFOVRadius = 0
+_G.HCShowFOV = false
+_G.HCHitPart = "Head"
+
+_G.OldAimEnabled = false
+_G.OldAimShowFOV = false
+_G.OldAimFOVRadius = 0
+_G.OldAimHitChance = 0
+_G.OldAimHitPart = "Head"
+_G.OldAimClosestPart = false
+_G.OldAimWallCheck = false
+_G.OldAimKnockCheck = false
+_G.OldAimPredictionX = 0
+_G.OldAimPredictionY = 0
+_G.OldAimPredictionZ = 0
+_G.OldAimOffsetX = 0
+_G.OldAimOffsetY = 0
+_G.OldAimOffsetZ = 0
+_G.OldAimMaxDistance = 1000
+_G.OldAimUseKeybind = false
+_G.OldAimToggleKey = Enum.KeyCode.V
+_G.OldAimUIKey = Enum.KeyCode.RightShift
+
+_G.HCGodmodeEnabled = false
+
+_G.ColorCorrectionEnabled = false
+_G.FogDensity = 0.45
+_G.FogColor = Color3.fromRGB(255, 235, 235)
+_G.CurrentTheme = "Default"
+
+_G.CamlockEnabled = false
+_G.CamlockToggleKey = "C"
+_G.CamlockMode = "Toggle"
+_G.CamlockAutoToggle = false
+_G.CamlockHitPart = "HumanoidRootPart"
+_G.CamlockEasingStyle = "Quad"
+_G.CamlockEasingDirection = "Out"
+_G.CamlockFOVRadius = 300
+_G.CamlockClosestPointMode = "Default"
+_G.CamlockClosestPointScale = 0
+_G.CamlockSmoothness = 0.35
+_G.CamlockPullStrengthEnabled = false
+_G.CamlockPullStrengthBaseValue = 0
+_G.CamlockPullStrengthMoveValue = 0
+_G.CamlockPredictionEnabled = false
+_G.CamlockPredictionX = 0
+_G.CamlockPredictionY = 0
+_G.CamlockPredictionZ = 0
+_G.CamlockMaxDistance = 0
+_G.CamlockConditionsForceField = false
+_G.CamlockConditionsVisible = false
+_G.CamlockConditionsCarried = false
+_G.CamlockConditionsKnocked = false
+_G.CamlockConditionsSelfKnocked = false
+
+_G.AntiAimViewEnabled = true
+_G.AntiModNotification = true
+_G.AntiModKick = true
+_G.AntiModKickDelay = 0
+_G.AntiFallEnabled = true
+
+_G.DelayChangerEnabled = false
+_G.DelayChangerRevolver = 0
+_G.DelayChangerDoubleBarrel = 0
+_G.DelayChangerTacticalShotgun = 0
+_G.DelayChangerOthers = 0
+
+_G.HitboxEnabled = false
+_G.HitboxSize = 0
+_G.HitboxTransparency = 0
+_G.HitboxColor = Color3.fromRGB(132, 168, 206)
+
+
+local HCGodmode_Active = false
+local HCGodmode_Track = nil
+local HCGodmode_Heartbeat = nil
+local HCGodmode_AnimConn = nil
+local HCGodmode_EmoteID = "rbxassetid://70883871260184"
+local HCGodmode_FreezeTime = 0
+
+local function HCGodmode_Cleanup()
+    if HCGodmode_Track then HCGodmode_Track:Stop() HCGodmode_Track:Destroy() HCGodmode_Track = nil end
+    if HCGodmode_Heartbeat then HCGodmode_Heartbeat:Disconnect() HCGodmode_Heartbeat = nil end
+    if HCGodmode_AnimConn then HCGodmode_AnimConn:Disconnect() HCGodmode_AnimConn = nil end
+end
+
+local function HCGodmode_GetHumanoid()
+    local char = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+    return char:WaitForChild("Humanoid")
+end
+
+local function HCGodmode_Animate()
+    if not HCGodmode_Active then return end
+    local hum = HCGodmode_GetHumanoid()
+    if not hum then return end
+    HCGodmode_Cleanup()
+    local anim = Instance.new("Animation")
+    anim.AnimationId = HCGodmode_EmoteID
+    HCGodmode_Track = hum:LoadAnimation(anim)
+    HCGodmode_Track:Play(0, 1, 1)
+    HCGodmode_Heartbeat = RunService.Heartbeat:Connect(function()
+        if HCGodmode_Track and HCGodmode_Active then
+            HCGodmode_Track.TimePosition = HCGodmode_FreezeTime
+            HCGodmode_Track:AdjustSpeed(0)
+        end
+    end)
+    HCGodmode_AnimConn = hum.AnimationPlayed:Connect(function(newtrack)
+        if HCGodmode_Active and HCGodmode_Track and newtrack ~= HCGodmode_Track then
+            task.delay(0.02 + math.random() * 0.03, HCGodmode_Animate)
+        end
+    end)
+end
+
+local function HCGodmode_Stop()
+    HCGodmode_Cleanup()
+end
+
+LocalPlayer.CharacterAdded:Connect(function()
+    task.wait(0.25)
+    if HCGodmode_Active then HCGodmode_Animate() end
+end)
+
+local ThemeTable = {
+    ["Default"] = {
+        AccentColor = Color3.fromRGB(132, 168, 206),
+        DimColor = Color3.fromRGB(145, 180, 218),
+        HighlightColor = Color3.fromRGB(255, 255, 255),
+        BgColor = Color3.fromRGB(255, 255, 255),
+        SectionBg = Color3.fromRGB(255, 255, 255),
+        TrayColor = Color3.fromRGB(215, 228, 242),
+        TextColor = Color3.fromRGB(55, 75, 105),
+        DimTextColor = Color3.fromRGB(115, 150, 195),
+        BorderColor = Color3.fromRGB(145, 180, 218),
+        DarkBg = Color3.fromRGB(230, 240, 250),
+        HeaderBg = Color3.fromRGB(255, 255, 255),
+        GoldColor = Color3.fromRGB(145, 180, 218),
+        SilverColor = Color3.fromRGB(215, 228, 242),
+        GradA = Color3.fromRGB(255, 255, 255),
+        GradB = Color3.fromRGB(230, 240, 250),
+        GradC = Color3.fromRGB(132, 168, 206)
+    },
+    ["Christmas"] = {
+        AccentColor = Color3.fromRGB(185, 40, 50),
+        DimColor = Color3.fromRGB(100, 40, 45),
+        HighlightColor = Color3.fromRGB(255, 248, 240),
+        BgColor = Color3.fromRGB(255, 250, 247),
+        SectionBg = Color3.fromRGB(255, 245, 242),
+        TrayColor = Color3.fromRGB(220, 240, 220),
+        TextColor = Color3.fromRGB(70, 30, 35),
+        DimTextColor = Color3.fromRGB(130, 70, 75),
+        BorderColor = Color3.fromRGB(40, 120, 60),
+        DarkBg = Color3.fromRGB(235, 245, 238),
+        HeaderBg = Color3.fromRGB(255, 240, 240),
+        GoldColor = Color3.fromRGB(30, 130, 60),
+        SilverColor = Color3.fromRGB(255, 230, 230),
+        GradA = Color3.fromRGB(185, 40, 50),
+        GradB = Color3.fromRGB(255, 250, 245),
+        GradC = Color3.fromRGB(30, 130, 60)
+    },
+    ["Heavenly"] = {
+        AccentColor = Color3.fromRGB(158, 211, 240),
+        DimColor = Color3.fromRGB(140, 196, 234),
+        HighlightColor = Color3.fromRGB(255, 255, 255),
+        BgColor = Color3.fromRGB(248, 248, 255),
+        SectionBg = Color3.fromRGB(242, 243, 255),
+        TrayColor = Color3.fromRGB(178, 226, 243),
+        TextColor = Color3.fromRGB(60, 60, 110),
+        DimTextColor = Color3.fromRGB(136, 190, 231),
+        BorderColor = Color3.fromRGB(210, 200, 160),
+        DarkBg = Color3.fromRGB(236, 236, 250),
+        HeaderBg = Color3.fromRGB(250, 250, 255),
+        GoldColor = Color3.fromRGB(230, 205, 140),
+        SilverColor = Color3.fromRGB(230, 230, 245),
+        GradA = Color3.fromRGB(164, 215, 242),
+        GradB = Color3.fromRGB(255, 255, 255),
+        GradC = Color3.fromRGB(230, 205, 140)
+    },
+    ["Pink Dolly"] = {
+        AccentColor = Color3.fromRGB(240, 130, 175),
+        DimColor = Color3.fromRGB(190, 100, 140),
+        HighlightColor = Color3.fromRGB(255, 248, 252),
+        BgColor = Color3.fromRGB(255, 245, 250),
+        SectionBg = Color3.fromRGB(255, 240, 246),
+        TrayColor = Color3.fromRGB(255, 220, 235),
+        TextColor = Color3.fromRGB(130, 50, 90),
+        DimTextColor = Color3.fromRGB(180, 100, 140),
+        BorderColor = Color3.fromRGB(245, 170, 200),
+        DarkBg = Color3.fromRGB(255, 232, 242),
+        HeaderBg = Color3.fromRGB(255, 242, 248),
+        GoldColor = Color3.fromRGB(255, 170, 200),
+        SilverColor = Color3.fromRGB(255, 220, 235),
+        GradA = Color3.fromRGB(245, 140, 185),
+        GradB = Color3.fromRGB(255, 235, 245),
+        GradC = Color3.fromRGB(220, 150, 210)
+    },
+    ["WhiteRed"] = {
+        AccentColor = Color3.fromRGB(168, 211, 240),
+        DimColor = Color3.fromRGB(144, 204, 234),
+        HighlightColor = Color3.fromRGB(255, 255, 255),
+        BgColor = Color3.fromRGB(255, 255, 255),
+        SectionBg = Color3.fromRGB(255, 255, 255),
+        TrayColor = Color3.fromRGB(230, 240, 250),
+        TextColor = Color3.fromRGB(55, 70, 90),
+        DimTextColor = Color3.fromRGB(130, 130, 135),
+        BorderColor = Color3.fromRGB(176, 220, 242),
+        DarkBg = Color3.fromRGB(248, 250, 255),
+        HeaderBg = Color3.fromRGB(255, 255, 255)
+    },
+    ["Snow"] = {
+        AccentColor = Color3.fromRGB(172, 217, 241),
+        DimColor = Color3.fromRGB(144, 190, 231),
+        HighlightColor = Color3.fromRGB(255, 255, 255),
+        BgColor = Color3.fromRGB(255, 255, 255),
+        SectionBg = Color3.fromRGB(255, 255, 255),
+        TrayColor = Color3.fromRGB(235, 242, 250),
+        TextColor = Color3.fromRGB(40, 55, 75),
+        DimTextColor = Color3.fromRGB(70, 95, 120),
+        BorderColor = Color3.fromRGB(174, 226, 242),
+        DarkBg = Color3.fromRGB(250, 252, 255),
+        HeaderBg = Color3.fromRGB(255, 255, 255)
+    },
+    ["Holly"] = {
+        AccentColor = Color3.fromRGB(40, 140, 75),
+        DimColor = Color3.fromRGB(60, 120, 80),
+        HighlightColor = Color3.fromRGB(255, 255, 255),
+        BgColor = Color3.fromRGB(250, 255, 252),
+        SectionBg = Color3.fromRGB(255, 255, 255),
+        TrayColor = Color3.fromRGB(210, 235, 215),
+        TextColor = Color3.fromRGB(30, 70, 45),
+        DimTextColor = Color3.fromRGB(70, 120, 85),
+        BorderColor = Color3.fromRGB(170, 210, 180),
+        DarkBg = Color3.fromRGB(240, 250, 242),
+        HeaderBg = Color3.fromRGB(245, 252, 246)
+    },
+    ["Cocoa"] = {
+        AccentColor = Color3.fromRGB(180, 120, 90),
+        DimColor = Color3.fromRGB(150, 105, 80),
+        HighlightColor = Color3.fromRGB(255, 250, 245),
+        BgColor = Color3.fromRGB(135, 205, 255),
+        SectionBg = Color3.fromRGB(48, 34, 30),
+        TrayColor = Color3.fromRGB(90, 60, 50),
+        TextColor = Color3.fromRGB(245, 225, 210),
+        DimTextColor = Color3.fromRGB(170, 140, 120),
+        BorderColor = Color3.fromRGB(80, 55, 45),
+        DarkBg = Color3.fromRGB(135, 205, 255),
+        HeaderBg = Color3.fromRGB(135, 205, 255)
+    },
+    ["Berry"] = {
+        AccentColor = Color3.fromRGB(200, 70, 110),
+        DimColor = Color3.fromRGB(160, 70, 100),
+        HighlightColor = Color3.fromRGB(255, 240, 245),
+        BgColor = Color3.fromRGB(255, 250, 252),
+        SectionBg = Color3.fromRGB(255, 255, 255),
+        TrayColor = Color3.fromRGB(255, 210, 225),
+        TextColor = Color3.fromRGB(100, 40, 60),
+        DimTextColor = Color3.fromRGB(170, 90, 120),
+        BorderColor = Color3.fromRGB(240, 180, 200),
+        DarkBg = Color3.fromRGB(255, 242, 248),
+        HeaderBg = Color3.fromRGB(255, 245, 250)
+    },
+    ["Lavender"] = {
+        AccentColor = Color3.fromRGB(132, 168, 206),
+        DimColor = Color3.fromRGB(148, 189, 234),
+        HighlightColor = Color3.fromRGB(250, 245, 255),
+        BgColor = Color3.fromRGB(135, 205, 255),
+        SectionBg = Color3.fromRGB(36, 28, 50),
+        TrayColor = Color3.fromRGB(90, 70, 130),
+        TextColor = Color3.fromRGB(182, 225, 244),
+        DimTextColor = Color3.fromRGB(156, 199, 236),
+        BorderColor = Color3.fromRGB(70, 55, 100),
+        DarkBg = Color3.fromRGB(135, 205, 255),
+        HeaderBg = Color3.fromRGB(135, 205, 255)
+    },
+    ["Mint"] = {
+        AccentColor = Color3.fromRGB(100, 200, 180),
+        DimColor = Color3.fromRGB(80, 160, 150),
+        HighlightColor = Color3.fromRGB(240, 255, 252),
+        BgColor = Color3.fromRGB(245, 255, 252),
+        SectionBg = Color3.fromRGB(255, 255, 255),
+        TrayColor = Color3.fromRGB(190, 235, 225),
+        TextColor = Color3.fromRGB(40, 90, 85),
+        DimTextColor = Color3.fromRGB(80, 140, 130),
+        BorderColor = Color3.fromRGB(170, 220, 210),
+        DarkBg = Color3.fromRGB(235, 250, 248),
+        HeaderBg = Color3.fromRGB(240, 252, 250)
+    },
+    ["Peach"] = {
+        AccentColor = Color3.fromRGB(255, 160, 130),
+        DimColor = Color3.fromRGB(220, 140, 115),
+        HighlightColor = Color3.fromRGB(255, 248, 244),
+        BgColor = Color3.fromRGB(255, 250, 246),
+        SectionBg = Color3.fromRGB(255, 255, 255),
+        TrayColor = Color3.fromRGB(255, 220, 200),
+        TextColor = Color3.fromRGB(120, 70, 55),
+        DimTextColor = Color3.fromRGB(180, 120, 100),
+        BorderColor = Color3.fromRGB(255, 200, 180),
+        DarkBg = Color3.fromRGB(255, 245, 240),
+        HeaderBg = Color3.fromRGB(255, 248, 244)
+    },
+    ["Midnight"] = {
+        AccentColor = Color3.fromRGB(136, 203, 244),
+        DimColor = Color3.fromRGB(128, 192, 236),
+        HighlightColor = Color3.fromRGB(180, 230, 244),
+        BgColor = Color3.fromRGB(135, 205, 255),
+        SectionBg = Color3.fromRGB(26, 28, 42),
+        TrayColor = Color3.fromRGB(50, 55, 80),
+        TextColor = Color3.fromRGB(180, 229, 243),
+        DimTextColor = Color3.fromRGB(144, 199, 233),
+        BorderColor = Color3.fromRGB(45, 50, 75),
+        DarkBg = Color3.fromRGB(135, 205, 255),
+        HeaderBg = Color3.fromRGB(135, 205, 255)
+    },
+    ["Cherry"] = {
+        AccentColor = Color3.fromRGB(230, 60, 80),
+        DimColor = Color3.fromRGB(190, 60, 75),
+        HighlightColor = Color3.fromRGB(255, 240, 242),
+        BgColor = Color3.fromRGB(135, 205, 255),
+        SectionBg = Color3.fromRGB(42, 22, 28),
+        TrayColor = Color3.fromRGB(100, 40, 50),
+        TextColor = Color3.fromRGB(255, 220, 225),
+        DimTextColor = Color3.fromRGB(190, 130, 140),
+        BorderColor = Color3.fromRGB(80, 35, 45),
+        DarkBg = Color3.fromRGB(135, 205, 255),
+        HeaderBg = Color3.fromRGB(135, 205, 255)
+    },
+    ["Vanilla"] = {
+        AccentColor = Color3.fromRGB(230, 190, 120),
+        DimColor = Color3.fromRGB(190, 160, 100),
+        HighlightColor = Color3.fromRGB(255, 252, 245),
+        BgColor = Color3.fromRGB(255, 253, 248),
+        SectionBg = Color3.fromRGB(255, 255, 255),
+        TrayColor = Color3.fromRGB(245, 230, 195),
+        TextColor = Color3.fromRGB(100, 80, 50),
+        DimTextColor = Color3.fromRGB(160, 135, 90),
+        BorderColor = Color3.fromRGB(235, 215, 170),
+        DarkBg = Color3.fromRGB(250, 245, 235),
+        HeaderBg = Color3.fromRGB(255, 250, 240)
+    },
+}
+
+local BulletSpreadSettings = { Enabled = true }
+local headlessActive = false
+charKorbloxActive = false
+charScaleValue = 1
+charOriginalLegs = {}
+charLoadedDescription = nil
+charAvatarEnabled = false
+charTargetUserId = nil
+charUsernameInput = ""
+local espObjects = {}
+local aimPart = "Head"
+
+local AllHitPartOptions = {
+    "Head", "UpperTorso", "LowerTorso", "HumanoidRootPart",
+    "LeftUpperArm", "RightUpperArm", "LeftLowerArm", "RightLowerArm",
+    "LeftUpperLeg", "RightUpperLeg", "LeftLowerLeg", "RightLowerLeg",
+    "LeftFoot", "RightFoot", "LeftHand", "RightHand", "Closest Point"
+}
+
+local HCForceHitParts = {
+    "Head", "UpperTorso", "LowerTorso",
+    "LeftUpperArm", "LeftLowerArm", "LeftHand",
+    "RightUpperArm", "RightLowerArm", "RightHand",
+    "LeftUpperLeg", "LeftLowerLeg", "LeftFoot",
+    "RightUpperLeg", "RightLowerLeg", "RightFoot",
+    "HumanoidRootPart"
+}
+
+local FogPresets = {
+    ["Snow"] = {Color = Color3.fromRGB(245, 248, 255), Density = 0.35},
+    ["Cloud"] = {Color = Color3.fromRGB(230, 235, 245), Density = 0.38},
+    ["Mist"] = {Color = Color3.fromRGB(220, 230, 235), Density = 0.40},
+    ["Blush"] = {Color = Color3.fromRGB(255, 220, 230), Density = 0.40},
+    ["Peach"] = {Color = Color3.fromRGB(255, 220, 200), Density = 0.38},
+    ["Cream"] = {Color = Color3.fromRGB(255, 245, 230), Density = 0.36},
+    ["Lilac"] = {Color = Color3.fromRGB(180, 224, 244), Density = 0.42},
+    ["Sky"] = {Color = Color3.fromRGB(164, 225, 244), Density = 0.40},
+    ["Mint"] = {Color = Color3.fromRGB(200, 245, 230), Density = 0.38},
+    ["Lemon"] = {Color = Color3.fromRGB(255, 250, 200), Density = 0.36},
+    ["Red"] = {Color = Color3.fromRGB(255, 60, 60), Density = 0.45},
+    ["Light Red"] = {Color = Color3.fromRGB(255, 120, 120), Density = 0.44},
+    ["Dark Red"] = {Color = Color3.fromRGB(180, 20, 20), Density = 0.48},
+    ["Orange"] = {Color = Color3.fromRGB(255, 140, 0), Density = 0.43},
+    ["Light Orange"] = {Color = Color3.fromRGB(255, 190, 80), Density = 0.42},
+    ["Yellow"] = {Color = Color3.fromRGB(255, 240, 60), Density = 0.41},
+    ["Lime"] = {Color = Color3.fromRGB(140, 255, 60), Density = 0.45},
+    ["Green"] = {Color = Color3.fromRGB(50, 255, 50), Density = 0.49},
+    ["Cyan"] = {Color = Color3.fromRGB(60, 255, 220), Density = 0.47},
+    ["Electric Blue"] = {Color = Color3.fromRGB(0, 255, 255), Density = 0.51},
+    ["Blue"] = {Color = Color3.fromRGB(60, 140, 255), Density = 0.50},
+    ["Purple"] = {Color = Color3.fromRGB(160, 175, 244), Density = 0.52},
+    ["Violet"] = {Color = Color3.fromRGB(143, 175, 239), Density = 0.56},
+    ["Pink"] = {Color = Color3.fromRGB(255, 100, 200), Density = 0.48},
+    ["Hot Pink"] = {Color = Color3.fromRGB(255, 20, 147), Density = 0.49},
+}
+
+local OrigLighting = {
+    FogStart = game:GetService("Lighting").FogStart,
+    FogEnd = game:GetService("Lighting").FogEnd,
+    FogColor = game:GetService("Lighting").FogColor
+}
+
+local boneConnections = {
+    {"Head", "UpperTorso"}, {"UpperTorso", "LowerTorso"},
+    {"UpperTorso", "LeftUpperArm"}, {"LeftUpperArm", "LeftLowerArm"},
+    {"UpperTorso", "RightUpperArm"}, {"RightUpperArm", "RightLowerArm"},
+    {"LowerTorso", "LeftUpperLeg"}, {"LeftUpperLeg", "LeftLowerLeg"},
+    {"LowerTorso", "RightUpperLeg"}, {"RightUpperLeg", "RightLowerLeg"}
+}
+
+
+-- ===== CHAR SYSTEM (from angelbounds) =====
+local function applyCharHeadless(character)
+    if not character then return end
+    local head = character:FindFirstChild("Head")
+    if not head then return end
+    head.Transparency = headlessActive and 1 or 0
+    local face = head:FindFirstChildWhichIsA("Decal")
+    if face then face.Transparency = headlessActive and 1 or 0 end
+end
+
+local function captureCharLegs(ch
+... (181 KB left)
